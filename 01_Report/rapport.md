@@ -1,10 +1,8 @@
 # GEI1084 — Mini-projet 2
 ## Accélération CUDA de la détection ZF basée sur NSE
 
-**Brouillon du rapport, rédigé étape par étape.** Seule l'étape actuelle est décrite : la génération de la référence
-MATLAB. Les étapes suivantes (V1 à V4, validation, analyses) seront ajoutées au fur et à mesure.
 
-Équipe : (à compléter)  ·  `MP2_TOKEN` : `MP2-EFD1F5FF`  ·  `SEED` : `98046872`
+Équipe : (Groupe_01)  ·  `MP2_TOKEN` : `MP2-EFD1F5FF`  ·  `SEED` : `98046872`
 
 ---
 
