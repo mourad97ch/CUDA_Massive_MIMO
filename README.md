@@ -42,7 +42,4 @@ mp2_reference
 
 Cela cree le dossier `reference/` (H.bin, H_lot.bin, matrices de reference, reference_resume.txt).
 
-### Regles
 
-- Ne jamais ecrire le code permanent dans un fichier, un message ou une capture.
-- Les etapes suivantes (CUDA, comparaison, rapport) seront ajoutees plus tard.
