@@ -20,7 +20,7 @@
 | 7 | Vérification de la reproductibilité | fait |
 | 8 | V1 : version générique sur GPU | fait (voir plus bas) |
 | 9 | V2 : exploiter la diagonale | fait |
-| 10 | V3 : fusion de noyaux | conception faite, essais à faire |
+| 10 | V3 : fusion de noyaux | fait |
 | 11 et suivantes | V4, validation système, analyses | à faire |
 
 ---
@@ -509,7 +509,7 @@ version.
 
 ## Étape 10 — V3 : fusion de noyaux
 
-*Compilée, validée et mesurée ; memcheck, profil Nsight et analyse finale à faire.*
+*Compilée, validée, mesurée et profilée sur la RTX 2080 Ti.*
 
 ### 10.1 Intermédiaires de V2, trafic en mémoire globale et frontières de noyaux
 
@@ -567,9 +567,9 @@ expliquer (section 10.8).
 |---|---|
 | `A⁻¹₍₂₎` contre MATLAB (`mp2_comparer('v3', ...)`) | erreur absolue max 1,98·10⁻⁹, erreur relative de Frobenius 2,58·10⁻⁷ : **PASS** (seuil 10⁻⁵) |
 | V3 contre V2 | `Ainv2.bin` **identique octet pour octet** |
-| memcheck | à faire |
+| memcheck (`compute-sanitizer`) | `ERROR SUMMARY: 0 errors` (`03_Validation/Sanitizer/v3_memcheck.txt`) |
 
-Fichier : `03_Validation/MATLAB_Comparison/v3_validation.csv`. L'identité avec V2 était attendue, puisque les opérations
+Fichier : `03_Validation/MATLAB_Comparison/v3_validation.csv`. Les limites du memcheck sont celles de la section 8.4. L'identité avec V2 était attendue, puisque les opérations
 et leur ordre sont les mêmes (`T1 = d_i A_ij`, `T2 = T1 d_j`, `0 − T2`). Seule `A⁻¹₍₂₎` est comparée : `T1` et `T2` n'existent
 plus en mémoire.
 
@@ -593,7 +593,55 @@ coût de lancement.
 La part « transferts » (bout en bout moins chaîne) vaut 31 µs en V1, 39 en V2 et 45 en V3. Elle devrait être identique ;
 elle varie donc d'une exécution à l'autre, et la comparaison du bout en bout est moins fiable que celle de la chaîne.
 Avec une seule série de mesures, seul l'ordre de grandeur du gain de V3 (environ un facteur 2 sur les noyaux) est
-établi. Le profil Nsight Compute et l'interprétation (V3.7 et V3.8) restent à faire.
+établi.
+
+### 10.7 Profil Nsight Compute
+
+Noyau fusionné `ainv2Fusionne` contre le noyau V2 `echelleT1` (le seul des quatre noyaux de V2 profilé) :
+
+| Mesure | V2 `echelleT1` | V3 `ainv2Fusionne` |
+|---|---|---|
+| durée du noyau | 2,21 µs | 2,88 µs |
+| instructions exécutées | 872 | 1 952 |
+| registres par fil | 16 | 17 |
+| débit de calcul (SM) | 0,16 % | 0,20 % |
+| débit DRAM | 0,57 % | 0,57 % |
+| occupation atteinte | 6,25 % | 6,23 % |
+| coalescence des lectures | 28 sur 32 | 10,75 sur 32 |
+| grille | 4 × 4 = 16 blocs | 4 × 4 = 16 blocs |
+
+Fichiers : `04_Performance/Nsight_Compute/v3_ainv2Fusionne*` et `v3_ncu_summary.csv`. Nsight signale des accès globaux non
+coalescés : la lecture de `A(j,j)` (ligne 48 de `v3_kernels.cu`) concentre 84 % des secteurs en excès, car les fils
+d'un même groupe lisent la diagonale avec un pas de 33 éléments.
+
+### 10.8 Interprétation
+
+**La fusion marche, mais par le nombre de lancements, pas par le trafic mémoire.**
+- La chaîne passe de 50,3 à 24,0 µs : trois lancements supprimés, soit environ 8 µs chacun.
+- Le noyau fusionné est un peu plus lourd qu'un seul petit noyau de V2 (2,88 contre 2,21 µs sur le GPU ; 1 952 contre
+  872 instructions, car chaque fil recalcule `d_i` et `d_j`), mais il en remplace quatre. Côté événements CUDA, il coûte
+  7,99 µs, comme un seul des petits noyaux de V2 (7,8 à 8,4 µs) : un noyau de 2 à 3 µs en coûte environ 8 une fois
+  lancé, ce qui laisse environ 5 µs de coût fixe par lancement (interprétation : les durées de Nsight, mesurées à fréquence
+  verrouillée, ne se comparent qu'en tendance aux temps par événements).
+- Les 8 320 octets d'intermédiaires supprimés sont négligeables devant la bande passante : le débit DRAM est de 0,57 %
+  avant comme après. Le gain ne vient donc pas de la réduction du trafic.
+
+**Ce que V3 ne change pas.** La grille reste de 16 blocs pour 68 multiprocesseurs et l'occupation de 6 % : le GPU est toujours
+sous-utilisé. Le noyau fusionné ajoute même des lectures non coalescées de la diagonale ; sans effet à cette taille
+(0,57 % de DRAM), elles compteraient pour de plus grandes matrices (piste : charger la diagonale en mémoire partagée).
+
+**Il n'y a pas de résultat négatif sur la chaîne de noyaux** ; seule F2 (tout fusionner) pourrait en donner un (calcul de
+`A` sur un seul multiprocesseur) et elle n'a pas été testée. Sur le bout en bout, le gain est moins net (section 10.6), car
+la part des transferts varie d'une exécution à l'autre.
+
+**Ce qui reste pour V4.** Ce que V3 laisse :
+- la transposition (8,4 µs) pourrait disparaître si le produit lisait `H` directement ;
+- le produit `A = HᵀH` (11,1 µs) reste dense ;
+- les transferts CPU/GPU, environ 45 µs, dominent maintenant le bout en bout (les deux tiers) : seul le traitement d'un lot
+  de canaux, en parallèle sur plusieurs flux, permet de les amortir et de mieux remplir les 68 multiprocesseurs → **V4**.
+
+**Limites.** Un seul canal `H`, une seule machine, une seule série de mesures ; le profil porte sur un seul noyau par
+version, et V2 n'a été profilée que sur `echelleT1`.
 
 *Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 4·10⁻⁸).*
 

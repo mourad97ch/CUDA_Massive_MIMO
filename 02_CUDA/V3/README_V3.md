@@ -4,28 +4,28 @@ Responsable : Mohamed Aziz Amiri (M4, a confirmer)
 
 ## Taches (texte officiel de la matrice de tracabilite)
 
-- [ ] **V3.1** - Expose V2 intermediates, global traffic and kernel boundaries
+- [x] **V3.1** - Expose V2 intermediates, global traffic and kernel boundaries
   - Rapport : §6.1
   - Preuve : Report dataflow/traffic table
-- [ ] **V3.2** - Propose at least two fusion boundaries
+- [x] **V3.2** - Propose at least two fusion boundaries
   - Rapport : §6.2
   - Preuve : Report candidate table/diagram
-- [ ] **V3.3** - Analyze benefits/risks of each fusion candidate
+- [x] **V3.3** - Analyze benefits/risks of each fusion candidate
   - Rapport : §6.2
   - Preuve : Report trade-off analysis
-- [ ] **V3.4** - Select, justify and implement one fused design
+- [x] **V3.4** - Select, justify and implement one fused design
   - Rapport : §6.3
   - Preuve : Report justification; 02_CUDA/V3/src/*
-- [ ] **V3.5** - Validate V3 against MATLAB and V2
+- [x] **V3.5** - Validate V3 against MATLAB and V2
   - Rapport : §6.5
   - Preuve : 03_Validation/MATLAB_Comparison/v3_validation.csv
-- [ ] **V3.6** - Quantify kernel-count/intermediate-storage changes
+- [x] **V3.6** - Quantify kernel-count/intermediate-storage changes
   - Rapport : §6.4
   - Preuve : Report V2/V3 comparison table
-- [ ] **V3.7** - Measure/profile V3 and compare it with V2
+- [x] **V3.7** - Measure/profile V3 and compare it with V2
   - Rapport : §6.6
   - Preuve : 04_Performance/CUDA_Events/v3_timing.csv; 04_Performance/Nsight_Compute/v3_ncu_summary.csv
-- [ ] **V3.8** - Interpret the result, including a negative optimization result
+- [x] **V3.8** - Interpret the result, including a negative optimization result
   - Rapport : §6.7
   - Preuve : Report analysis
 
@@ -71,9 +71,12 @@ V3 n'ecrit que `Ainv2.bin` : `T1` et `T2` n'existent plus et ne peuvent plus etr
 
 ## Resultats et limites
 
-Etat : code ecrit, **jamais compile ni execute**. Les cases ci-dessus (sauf V3.1 a V3.4, rediges dans le rapport,
-etape 10) restent a cocher apres les essais. Les formules ont ete verifiees par une emulation Python contre la
-reference MATLAB (erreur relative de l'ordre de 4e-8).
+Etat : V3 compilee et executee sur la RTX 2080 Ti ; validation MATLAB (PASS, identique a V2 octet pour octet),
+memcheck (0 erreur), temps et profil Nsight Compute (`ainv2Fusionne`) faits. Conception, resultats et analyse :
+`01_Report/rapport.md`, etape 10. Captures de preuve : `Preuves_Compilation/` et `04_Performance/Nsight_Compute/`.
+
+Gain mesure sur la chaine de noyaux : environ x2 (50,3 -> 24,0 us), avec une seule serie de mesures. Il vient de la
+suppression de 3 lancements, pas de la reduction du trafic memoire.
 
 Code redige avec l'assistance de Claude (voir `docs/journal_assistance_IA.md`) : le responsable doit le relire, le
 comprendre et le verifier.
