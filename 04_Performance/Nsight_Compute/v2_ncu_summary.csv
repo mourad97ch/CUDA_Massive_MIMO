@@ -1,0 +1,2 @@
+MP2_TOKEN,SEED,version,kernel,grid,block,duration_us,registers_per_thread,theoretical_occupancy_pct,achieved_occupancy_pct,sm_throughput_pct,dram_throughput_pct,memory_throughput_gbyte_s,coalescing_bytes_per_sector,notes
+MP2-EFD1F5FF,98046872,V2,"echelleT1 (T1 = d[i]*A(i,j))",4x4x1 (16 blocs),8x8x1 (64 fils),2.21,16,100,6.25,0.16,0.57,3.61,28 sur 32,"Valeurs de v2_echelleT1_ncu.csv (page Raw), coherentes avec v2_echelleT1.png (page Details). 872 instructions executees contre 37184 pour le produit gram_A de V1. Meme grille que V1 : 16 blocs pour 68 SM, 0.01 vague par SM."

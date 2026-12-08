@@ -4,28 +4,28 @@ Responsable : Abdoulrazack Abib Ahmed (M3, a confirmer)
 
 ## Taches (texte officiel de la matrice de tracabilite)
 
-- [ ] **V2.1** - Derive the element-wise diagonal-scaling expressions
+- [x] **V2.1** - Derive the element-wise diagonal-scaling expressions
   - Rapport : §5.1
   - Preuve : Report derivation
-- [ ] **V2.2** - Quantify dense-GEMM versus diagonal-scaling work
+- [x] **V2.2** - Quantify dense-GEMM versus diagonal-scaling work
   - Rapport : §5.4
   - Preuve : Report complexity table/calculation
-- [ ] **V2.3** - Propose at least two credible CUDA organizations
+- [x] **V2.3** - Propose at least two credible CUDA organizations
   - Rapport : §5.2
   - Preuve : Report alternatives table/diagram
-- [ ] **V2.4** - Select, justify and implement one V2 organization
+- [x] **V2.4** - Select, justify and implement one V2 organization
   - Rapport : §5.3
   - Preuve : Report justification; 02_CUDA/V2/src/*
-- [ ] **V2.5** - Validate V2 against MATLAB and V1
+- [x] **V2.5** - Validate V2 against MATLAB and V1
   - Rapport : §5.5
   - Preuve : 03_Validation/MATLAB_Comparison/v2_validation.csv
-- [ ] **V2.6** - Measure/profile V2 and compare it with V1
+- [x] **V2.6** - Measure/profile V2 and compare it with V1
   - Rapport : §5.6
   - Preuve : 04_Performance/CUDA_Events/v2_timing.csv; 04_Performance/Nsight_Compute/v2_ncu_summary.csv
-- [ ] **V2.7** - Explain theoretical work reduction versus measured speedup
+- [x] **V2.7** - Explain theoretical work reduction versus measured speedup
   - Rapport : §5.7
   - Preuve : Report analysis
-- [ ] **V2.8** - Identify remaining traffic/boundaries that motivate V3
+- [x] **V2.8** - Identify remaining traffic/boundaries that motivate V3
   - Rapport : §5.7
   - Preuve : Report transition analysis
 
@@ -74,9 +74,13 @@ V2 n'ecrit pas `Dinv.bin` (c'est un vecteur) : seule `Ainv2.bin` est comparee, c
 
 ## Resultats et limites
 
-Etat : code ecrit, **jamais compile ni execute**. Les cases ci-dessus (sauf V2.1 a V2.4, rediges dans le rapport,
-etape 9) restent a cocher apres les essais. Les formules ont ete verifiees par une emulation Python contre la
-reference MATLAB (erreur relative de l'ordre de 5e-8).
+Etat : V2 compilee et executee sur la RTX 2080 Ti ; validation MATLAB (PASS, identique a V1 octet pour octet),
+memcheck (0 erreur), temps et profil Nsight Compute (`echelleT1` contre le produit de T1 de V1) faits. Derivation,
+choix d'organisation, resultats et analyse : `01_Report/rapport.md`, etape 9. Captures de preuve :
+`Preuves_Compilation/` et `04_Performance/Nsight_Compute/`.
+
+Le gain mesure sur la chaine est faible (environ 4 %, avec une seule serie de mesures) : le cout de lancement des
+noyaux domine. C'est ce qui motive V3.
 
 Code redige avec l'assistance de Claude (voir `docs/journal_assistance_IA.md`) : le responsable doit le relire, le
 comprendre et le verifier.

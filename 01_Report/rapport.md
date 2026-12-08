@@ -19,8 +19,9 @@
 | 6 | Résultats de référence du récepteur | fait |
 | 7 | Vérification de la reproductibilité | fait |
 | 8 | V1 : version générique sur GPU | fait (voir plus bas) |
-| 9 | V2 : exploiter la diagonale | conception faite, essais à faire |
-| 10 et suivantes | V3, V4, validation système, analyses | à faire |
+| 9 | V2 : exploiter la diagonale | fait |
+| 10 | V3 : fusion de noyaux | conception faite, essais à faire |
+| 11 et suivantes | V4, validation système, analyses | à faire |
 
 ---
 
@@ -377,7 +378,7 @@ confirmer, par exemple en mesurant un noyau vide).
 
 ## Étape 9 — V2 : exploiter la structure diagonale
 
-*Conception faite ; compilation, validation, mesures et analyse à faire.*
+*Compilée, validée et mesurée sur la RTX 2080 Ti (CUDA 11.2, MSVC 19.29).*
 
 ### 9.1 Dérivation
 
@@ -419,7 +420,148 @@ On retient A : elle isole l'effet de la structure diagonale (même grille, même
 `T1` et `T2` pour la validation étape par étape, et reste simple. Fusionner les trois étapes (ce que permettrait B)
 est précisément l'objet de V3. Code : `02_CUDA/V2/src/`.
 
-*Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 5·10⁻⁸) ; le code
+### 9.5 Validation
+
+| Contrôle | Résultat |
+|---|---|
+| `A⁻¹₍₂₎` contre MATLAB (`mp2_comparer('v2', ...)`) | erreur absolue max 1,98·10⁻⁹, erreur relative de Frobenius 2,58·10⁻⁷ : **PASS** (seuil 10⁻⁵) |
+| V2 contre V1 | `Ainv2.bin`, `T1.bin` et `T2.bin` sont **identiques octet pour octet** |
+| memcheck (`compute-sanitizer`) | `ERROR SUMMARY: 0 errors` (`03_Validation/Sanitizer/v2_memcheck.txt`) |
+
+Fichier : `03_Validation/MATLAB_Comparison/v2_validation.csv`. V2 ne produit pas `Dinv.bin` (la diagonale est un vecteur) :
+seule `A⁻¹₍₂₎` est comparée à MATLAB, `T1` et `T2` l'étant à travers V1. L'identité avec V1 est attendue : les produits
+denses de V1 par une matrice diagonale n'ajoutent que des zéros exacts, donc les valeurs ne changent pas. Les limites du
+memcheck sont celles de la section 8.4.
+
+### 9.6 Temps et profil
+
+Moyenne sur 100 répétitions, même protocole que V1 (`04_Performance/CUDA_Events/v2_timing.csv`).
+
+| Étape | V1 (ms) | V2 (ms) |
+|---|---|---|
+| transfert de `H` | 0,0194 | 0,0222 |
+| transposée | 0,0090 | 0,0090 |
+| produit `A` (`gram_A`) | 0,0107 | 0,0111 |
+| décomposition (V1) / inverse de la diagonale (V2) | 0,0092 | 0,0078 |
+| `T1` (produit dense / mise à l'échelle) | 0,0091 | 0,0082 |
+| `T2` (produit dense / mise à l'échelle) | 0,0091 | 0,0077 |
+| soustraction | 0,0082 | 0,0084 |
+| **chaîne des 6 noyaux** | **0,0522** | **0,0503** |
+| **bout en bout** | **0,0837** | **0,0892** |
+
+Les trois étapes remplacées passent de 0,0274 à 0,0236 ms (−14 %) ; la chaîne gagne 3,8 % (facteur 1,04). Le bout en
+bout est 6,5 % plus lent, à cause d'un transfert de `H` plus long, sans rapport avec le code des noyaux. L'écart de la
+chaîne (0,002 ms) est du même ordre que les variations du transfert (0,003 ms) : avec une seule série de mesures, on
+ne peut pas affirmer un gain réel sur la chaîne.
+
+Profil Nsight Compute de l'étape `T1`, noyau V1 (`produit`, `K = 32`) contre noyau V2 (`echelleT1`) :
+
+| Mesure | V1 `produit` | V2 `echelleT1` |
+|---|---|---|
+| durée du noyau | 3,01 µs | 2,21 µs |
+| instructions exécutées | 5 824 | 872 |
+| registres par fil | 49 | 16 |
+| débit de calcul (SM) | 1,57 % | 0,16 % |
+| débit DRAM | 0,90 % | 0,57 % |
+| occupation atteinte | 6,10 % | 6,25 % |
+| coalescence (octets utilisés par secteur) | 9,6 sur 32 | 28 sur 32 |
+| grille | 4 × 4 = 16 blocs | 4 × 4 = 16 blocs |
+
+Fichiers : `04_Performance/Nsight_Compute/v1_produitT1*`, `v2_echelleT1*` et `v2_ncu_summary.csv`.
+
+### 9.7 Travail théorique contre gain mesuré
+
+| Niveau | Réduction |
+|---|---|
+| multiplications de `T1` et `T2` (théorie) | 65 536 → 2 048 : facteur 32 |
+| chaîne complète, en multiplications (théorie) | 327 680 → 264 192 : facteur 1,24 au plus, car `A = HᵀH` (262 144) reste dense |
+| instructions exécutées par le noyau `T1` | 5 824 → 872 : facteur 6,7 |
+| durée du noyau `T1` sur le GPU (Nsight) | 3,01 → 2,21 µs : facteur 1,36 |
+| temps de l'étape `T1` (événements CUDA) | 9,08 → 8,15 µs : facteur 1,11 |
+| chaîne des 6 noyaux (événements CUDA) | 52,2 → 50,3 µs : facteur 1,04 |
+
+Le facteur 32 se dilue à chaque niveau :
+- les instructions ne baissent que d'un facteur 6,7, car le calcul des indices et les tests de bornes restent ;
+- sur le GPU, le noyau dure 2,2 µs, mais l'étape en coûte 8,15 mesurée par événements : environ les trois quarts de l'étape
+  sont un coût de lancement, que la diagonale ne change pas ;
+- à l'échelle de la chaîne, `A = HᵀH` et le coût de lancement des six noyaux dominent.
+
+Le noyau ne sature rien : occupation 6 %, calcul 0,2 %, DRAM 0,6 %, avec 16 blocs pour 68 multiprocesseurs.
+Réserve : Nsight verrouille les fréquences et vide les caches pendant le profilage, donc ses durées (µs) ne se
+comparent qu'en tendance aux temps par événements. L'idée que le coût de lancement domine reste une interprétation, qu'un
+noyau vide mesuré dans les mêmes conditions permettrait de confirmer.
+
+### 9.8 Ce qui reste et motive V3
+
+1. **Six lancements de noyaux** subsistent, chacun avec un coût fixe d'environ 8 µs.
+2. **Matrices intermédiaires en mémoire globale.** `T1` et `T2` (4 096 octets chacune) sont écrites puis relues, alors
+   que chaque élément de `A⁻¹₍₂₎` ne dépend que de `A_ij`, `d_i` et `d_j` : `A⁻¹₍₂₎_ij = d_i` si `i = j`,
+   `−d_i A_ij d_j` sinon.
+3. **Frontière CPU/GPU.** Les transferts `H2D` et `D2H` représentent 0,039 ms sur 0,089 ms de bout en bout (environ
+   44 %) : V3 ne les réduit pas ; seul le traitement d'un lot de canaux (V4) peut les amortir.
+
+→ **V3** fusionnera l'inverse de la diagonale, `T1`, `T2` et la soustraction en un seul noyau, ce qui supprime des
+lancements et le trafic des matrices intermédiaires. Contrepartie à anticiper : `T1` et `T2` ne seront plus
+disponibles pour la validation étape par étape, et seule `A⁻¹₍₂₎` pourra être comparée à MATLAB.
+
+**Limites.** Un seul canal `H`, une seule machine, une seule série de mesures ; le profil porte sur un seul noyau par
+version.
+
+## Étape 10 — V3 : fusion de noyaux
+
+*Conception faite ; compilation, validation, mesures et analyse à faire.*
+
+### 10.1 Intermédiaires de V2, trafic en mémoire globale et frontières de noyaux
+
+V2 enchaîne six noyaux ; les cinq frontières entre eux passent par la mémoire globale. Octets lus et écrits par
+noyau (quantités logiques, avant tout effet de cache) :
+
+| Noyau V2 | Lit | Écrit |
+|---|---|---|
+| transposée | `H` : 32 768 | `Hᵀ` : 32 768 |
+| `gram_A` | `Hᵀ` et `H` : 65 536 | `A` : 4 096 |
+| inverse de la diagonale | diagonale de `A` : 128 utiles | `d` : 128 |
+| `T1` | `A` : 4 096, `d` : 128 | `T1` : 4 096 |
+| `T2` | `T1` : 4 096, `d` : 128 | `T2` : 4 096 |
+| soustraction | `d` : 128, `T2` : 4 096 | `A⁻¹₍₂₎` : 4 096 |
+
+Les intermédiaires `d`, `T1` et `T2` (8 320 octets) sont écrits puis relus, alors que chaque élément de `A⁻¹₍₂₎` ne
+dépend que de `A_ii`, `A_jj` et `A_ij`. Les quatre derniers noyaux ne manipulent que des matrices 32 × 32 : leur
+travail est minuscule devant leur coût de lancement (section 9.7).
+
+### 10.2 Candidats de fusion et compromis
+
+| | F1 : fusionner inverse, `T1`, `T2`, soustraction | F2 : tout fusionner, transposée et `A` compris | F3 : fusionner `T1`, `T2`, soustraction seulement |
+|---|---|---|---|
+| Noyaux | 6 → 3 | 6 → 1 | 6 → 4 |
+| Parallélisme | 1 024 fils (comme V2) | 1 seul bloc de 1 024 fils : 1 multiprocesseur utilisé sur 68 | 1 024 fils |
+| Intermédiaires supprimés | `d`, `T1`, `T2` | `d`, `T1`, `T2`, `Hᵀ`, `A` | `T1`, `T2` |
+| Avantage | supprime 3 lancements sans changer la parallélisation | supprime le plus de lancements ; `A` reste en mémoire partagée | simple |
+| Risque | chaque fil recalcule `d_i` et `d_j` (2 divisions, 2 lectures de plus) | calcul de `A` (256 itérations par fil) concentré sur **un seul multiprocesseur**, au lieu de 16 ; synchronisation `__syncthreads` | `d` reste un noyau à part ; gain plus faible |
+| Validation | `T1` et `T2` perdus | `T1`, `T2` et `A` perdus | `T1` et `T2` perdus |
+
+### 10.3 Choix : F1
+
+On retient F1 : elle supprime la majeure partie du coût de lancement (3 noyaux en moins) sans toucher au produit `A`,
+qui garde ses 16 blocs répartis sur plusieurs multiprocesseurs. Les opérations et leur ordre sont ceux de V2
+(`T1 = d_i A_ij`, `T2 = T1 d_j`, `0 − T2`) : le résultat doit être identique à celui de V2, ce qui rend la validation
+simple. F2 n'a pas été retenue : le calcul de `A` sur un seul multiprocesseur risque d'être plus lent que la somme des
+lancements économisés (hypothèse non testée). F3 supprime moins de lancements. Code : `02_CUDA/V3/src/`.
+
+**Hypothèse à tester.** Si chaque noyau coûte environ 8 µs de lancement (section 9.7), supprimer trois noyaux devrait
+ramener la chaîne de 50 à environ 25 µs. Un gain nettement plus faible, ou nul, serait un résultat négatif à
+expliquer (section 10.8).
+
+### 10.4 Comparaison V2 / V3 (noyaux et stockage)
+
+| | V2 | V3 |
+|---|---|---|
+| nombre de lancements de noyaux | 6 | 3 |
+| matrices intermédiaires en mémoire globale | `Hᵀ` (32 768 o), `A` (4 096), `d` (128), `T1` (4 096), `T2` (4 096) | `Hᵀ` (32 768), `A` (4 096) |
+| octets d'intermédiaires | 45 184 | 36 864 |
+| résultat | `A⁻¹₍₂₎` (4 096 o) | `A⁻¹₍₂₎` (4 096 o) |
+
+*Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 4·10⁻⁸) ; le code
 CUDA n'a pas encore été compilé.*
 
 ## Ce qui reste à confirmer
