@@ -29,6 +29,7 @@ Ainv2 = Dinv - T2         approximation de Neumann d'ordre 2 de inv(A)
 | `mp2_matrices.m` | calcul de A, Dinv, E, T1, T2, Ainv2 |
 | `mp2_ecrire.m` | ecrit une matrice en `.bin` |
 | `mp2_metriques.m` | BER et EVM de reference |
+| `mp2_graphiques.m` | figures : matrice A, convergence, NSE2 contre exacte, constellations, comparaison CUDA |
 | `mp2_deriver_identite.m` | verifie le jeton et la graine a partir du code permanent (variable locale) |
 
 ### Lancer
