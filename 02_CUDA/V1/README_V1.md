@@ -58,10 +58,11 @@ A, Ht, Dinv, E, T1 et T2 restent sur le GPU entre les noyaux.
 
 ## Compilation et execution
 
-Dans « x64 Native Tools Command Prompt for VS 2019 », depuis `02_CUDA\V1` :
+Comme dans le tutoriel CUDA du cours : ouvrir « x64 Native Tools Command Prompt for VS 2019 » (pas VS 2022), puis
+verifier `nvcc --version` (CUDA 11.2) et `cl` (MSVC 19.29). Depuis `02_CUDA\V1` :
 
 ```text
-nvcc -arch=compute_75 -code=sm_75 -lineinfo -std=c++14 -O2 src\main_v1.cpp src\v1_kernels.cu -o mp2_v1.exe
+nvcc -arch=sm_75 src\main_v1.cpp src\v1_kernels.cu -o mp2_v1.exe
 mkdir out
 mp2_v1.exe ..\..\03_Validation\MATLAB_Comparison\reference out ..\..\05_Reproducibility\MP2_identity.txt out\v1_timing.csv 100
 ```
