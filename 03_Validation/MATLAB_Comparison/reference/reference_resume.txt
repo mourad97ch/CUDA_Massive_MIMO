@@ -1,0 +1,15 @@
+MP2_TOKEN=MP2-EFD1F5FF
+SEED=98046872
+MATLAB=25.1.0.2973910 (R2025a) Update 1
+N_BS=256
+K=32
+M=4
+SNR_dB=15
+vecteurs=3000
+bits=192000
+B_lot=16
+rayon_spectral_Dinv_E=0.714512
+cond_A=4.32578
+erreur_relative_Ainv2_vs_inv=1.965204e-01
+NSE2 : BER=0.000000e+00 (0 erreurs), EVM_RMS=19.0968 %, EVM_max=73.9496 %
+ZF   : BER=0.000000e+00 (0 erreurs), EVM_RMS=4.8175 %, EVM_max=16.8378 %

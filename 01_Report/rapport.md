@@ -48,6 +48,9 @@ A = HᵀH                    (32 × 32)
 x̂ = A⁻¹ Hᵀ y
 ```
 
+En remplaçant `y`, on obtient `x̂ = x + A⁻¹ Hᵀ n` : même avec une inversion exacte, le bruit reste présent, donc
+`x̂` est une **estimation** de `x`.
+
 Inverser `A` est coûteux quand il faut traiter beaucoup d'estimations de canal. On l'approxime donc.
 
 ### L'approximation de Neumann d'ordre 2 (NSE2)
@@ -74,6 +77,23 @@ Ce calcul se décompose en quatre matrices intermédiaires, qui serviront de ré
 | `T1` | `D⁻¹ E` | 32 × 32 |
 | `T2` | `T1 D⁻¹` | 32 × 32 |
 | `A⁻¹₍₂₎` | `D⁻¹ − T2` | 32 × 32 |
+
+### Partage des rôles : MATLAB et CUDA
+Le GPU ne reçoit pas le signal reçu `Y` et ne supprime pas le bruit. Il reçoit seulement `H` et calcule la matrice
+`A⁻¹₍₂₎`. MATLAB garde `Y` et calcule ensuite `X̂ = A⁻¹₍₂₎ Hᵀ Y`, puis le BER, l'EVM et la constellation.
+Le bruit est inclus dans `Y` ; il n'intervient pas dans la construction de `A⁻¹₍₂₎`.
+
+```mermaid
+flowchart TD
+    M["MATLAB : H, X, bruit, Y"] --> H["H.bin / H_lot.bin"]
+    M --> R["NSE2 MATLAB : référence"]
+    H --> G["CUDA : calcul NSE2"]
+    G --> C["Comparaison des matrices"]
+    R --> C
+    G --> F["MATLAB : estimation de X"]
+    M --> F
+    F --> V["BER, EVM et constellation"]
+```
 
 ### Pourquoi une validation est nécessaire
 Comme `N_BS / K = 8`, la matrice `A` a en général une diagonale forte, ce qui favorise la série de Neumann. Cela
@@ -194,6 +214,15 @@ Autres valeurs :
 | conditionnement de `A` | 4,33 |
 | erreur relative entre `A⁻¹₍₂₎` et l'inverse exacte | 19,65 % |
 
+Définitions :
+
+```text
+BER     = bits incorrects / bits transmis
+EVM_RMS = 100 · sqrt( Σ|x̂ − x|² / Σ|x|² )   (en %)
+```
+
+Un BER nul peut coexister avec un EVM non nul : un symbole légèrement déformé reste bien démodulé.
+
 Interprétation provisoire : avec un SNR de 15 dB, les deux détecteurs ne font aucune erreur de bit sur cet essai.
 L'approximation d'ordre 2 dégrade nettement l'EVM (environ quatre fois plus) : elle déforme la constellation sans
 la faire franchir la frontière de décision. Les versions CUDA devront **reproduire le comportement NSE2**, pas
@@ -227,6 +256,11 @@ celui du ZF exact. Un seul tirage ne permet pas de conclure sur le BER en géné
 - La formule d'identité provient de `lab6_identity.h`, fichier fourni par l'enseignant pour le laboratoire 6.
 
 ## Étapes suivantes
+
+Validation prévue : comparer les matrices CUDA aux fichiers `_ref` (erreur absolue maximale, erreur relative de
+Frobenius, verdict PASS/FAIL ; seuil par défaut 10⁻⁵, **à justifier**). Pour la validation système, `X`, `Y` et le
+bruit sont générés en mémoire par `mp2_reference.m` mais **non sauvegardés** : il faudra les conserver ou les
+régénérer de façon identique avant de calculer `X̂`, le BER, l'EVM et la constellation.
 
 1. Comparer les sorties CUDA à cette référence (V1).
 2. V2 : exploiter la structure diagonale.
