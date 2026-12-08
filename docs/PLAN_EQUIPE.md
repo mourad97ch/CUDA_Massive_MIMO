@@ -1,6 +1,4 @@
-# Plan d'equipe - Mini-projet 2 (proposition a discuter)
-
-Repartition proposee pour 5 membres. A ajuster selon la taille reelle de l'equipe.
+# Plan d'equipe - Mini-projet 2
 
 ## Repartition
 

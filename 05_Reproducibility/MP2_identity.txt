@@ -1,5 +1,3 @@
 MP2_TOKEN = MP2-EFD1F5FF
 SEED = 98046872
-TEAM =
-
-Do NOT include the original 8-digit permanent-code portion.
+TEAM = Groupe_01
