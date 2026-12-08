@@ -121,7 +121,6 @@ SEED      = (empreinte XOR 0x6A09E667) AND 0x7FFFFFFF
 
 - Le jeton et la graine sont dans `05_Reproducibility/MP2_identity.txt`. Le code permanent n'est dans aucun fichier.
 - `mp2_deriver_identite.m` recalcule ces valeurs à partir d'une variable d'environnement locale, pour vérification.
-- **À confirmer avec le professeur** : cette règle n'est pas imposée par l'énoncé.
 - Limite : il n'existe que 100 millions de codes à 8 chiffres ; le jeton ne cache donc pas le code de façon forte.
   Le dépôt doit rester privé.
 
@@ -243,7 +242,6 @@ celui du ZF exact. Un seul tirage ne permet pas de conclure sur le BER en géné
 
 | Point | Qui |
 |---|---|
-| règle de dérivation du jeton et de la graine | professeur |
 | exécution du script MATLAB original (Communications Toolbox) et comparaison des dimensions, BER, EVM | équipe |
 | taille `B` du lot V4 et justification | responsable V4 |
 | tolérance de comparaison CUDA / MATLAB et sa justification | équipe |

@@ -23,7 +23,7 @@ de V1. Redistribuer ensuite les analyses 14 a 18.
 
 | Interface | Decision | Responsable |
 |---|---|---|
-| Calcul de MP2_TOKEN et SEED (methode a confirmer avec le professeur) | | M1 |
+| Calcul de MP2_TOKEN et SEED (methode du lab 6, voir `05_Reproducibility/MP2_identity.txt`) | | M1 |
 | Format des fichiers MATLAB <-> CUDA, ordre colonne/ligne, type float ou double | | M1 |
 | Signature commune des fonctions de lancement V1 a V4 | | M2 |
 | Metriques d'erreur et tolerance justifiee | | M1 |
@@ -52,7 +52,6 @@ La V4 peut commencer par la conception des streams avant la fin de V3.
 
 ## Points a demander au professeur
 
-- Confirmer la regle retenue pour `MP2_TOKEN` et `SEED` (voir `05_Reproducibility/run_instructions.txt`).
 - Date et plateforme de remise, taille de l'equipe.
 - Portee permise de l'assistance IA.
 
