@@ -19,7 +19,8 @@
 | 6 | Résultats de référence du récepteur | fait |
 | 7 | Vérification de la reproductibilité | fait |
 | 8 | V1 : version générique sur GPU | fait (voir plus bas) |
-| 9 et suivantes | V2, V3, V4, validation système, analyses | à faire |
+| 9 | V2 : exploiter la diagonale | conception faite, essais à faire |
+| 10 et suivantes | V3, V4, validation système, analyses | à faire |
 
 ---
 
@@ -373,6 +374,53 @@ confirmer, par exemple en mesurant un noyau vide).
    en parallèle, avec 1, 2 et 4 flux.
 
 **Limites.** Un seul canal `H`, une seule machine, une seule série de mesures ; le profil porte sur un seul noyau.
+
+## Étape 9 — V2 : exploiter la structure diagonale
+
+*Conception faite ; compilation, validation, mesures et analyse à faire.*
+
+### 9.1 Dérivation
+
+`D⁻¹` est diagonale : `D⁻¹ = diag(d)` avec `d_i = 1 / A_ii`. Pour une matrice `M`, `(D⁻¹M)_ij = d_i M_ij` (chaque ligne
+est multipliée par `d_i`) et `(M D⁻¹)_ij = M_ij d_j` (chaque colonne par `d_j`). Comme `E = A − D` n'a que des zéros sur
+sa diagonale et vaut `A_ij` ailleurs :
+
+```text
+T1_ij = d_i A_ij       (i ≠ j),   T1_ii = 0
+T2_ij = T1_ij d_j = d_i A_ij d_j
+A⁻¹₍₂₎_ij = −d_i A_ij d_j   (i ≠ j),   A⁻¹₍₂₎_ii = d_i
+```
+
+### 9.2 Travail : produits denses contre mises à l'échelle
+
+| Étape | V1 (produit dense 32 × 32 × 32) | V2 (mise à l'échelle) |
+|---|---|---|
+| `T1` | 32 768 multiplications-additions | 1 024 multiplications |
+| `T2` | 32 768 multiplications-additions | 1 024 multiplications |
+| total | 65 536 | 2 048 (+ 32 divisions pour `d`) |
+
+Réduction théorique d'un facteur 32 sur ces deux étapes. Le produit `A = HᵀH` (256 multiplications-additions par
+élément, 262 144 au total) reste dense et domine donc le calcul restant : le gain global sera bien inférieur à 32.
+De plus, `E` n'est plus stockée, et `D⁻¹` passe de 1 024 valeurs à 32.
+
+### 9.3 Deux organisations CUDA envisagées
+
+| | Organisation A | Organisation B |
+|---|---|---|
+| Principe | un fil par élément de la sortie, blocs de 8 × 8 ; un noyau par étape (`T1`, `T2`, soustraction) | un bloc de 32 fils par ligne `i` ; `d` en mémoire partagée, un fil par colonne `j` |
+| Parallélisme | 1 024 fils par noyau | 32 blocs de 32 fils |
+| Mémoire | lecture de `d` en mémoire globale (32 valeurs, en cache) | `d` chargé une fois par bloc en mémoire partagée |
+| Matrices intermédiaires | `T1` et `T2` gardées, donc validables séparément | pourraient rester en registres, mais alors non validables |
+| Comparaison avec V1 | même grille que V1 : la seule différence est la suppression du produit dense | change la grille et l'accès mémoire en même temps |
+
+### 9.4 Choix : organisation A
+
+On retient A : elle isole l'effet de la structure diagonale (même grille, même nombre de lancements que V1), conserve
+`T1` et `T2` pour la validation étape par étape, et reste simple. Fusionner les trois étapes (ce que permettrait B)
+est précisément l'objet de V3. Code : `02_CUDA/V2/src/`.
+
+*Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 5·10⁻⁸) ; le code
+CUDA n'a pas encore été compilé.*
 
 ## Ce qui reste à confirmer
 
