@@ -3,12 +3,12 @@ MP2_TOKEN=MP2-EFD1F5FF,SEED=98046872
 GPU=NVIDIA GeForce RTX 2080 Ti,CC=7.5,SM=68
 Controle CPU Ainv2 : Emax=1.979367e-09 Erel_F=2.584943e-07
 H2D_H                          0.024576 ms
-transposee                     0.183104 ms
-gram_A                         1.212416 ms
-decomposition_Dinv_E           0.185024 ms
-produit_T1                     0.291328 ms
-produit_T2                     0.317440 ms
-soustraction                   0.163136 ms
-chaine_noyaux                  1.670720 ms
-bout_en_bout_H2D_noyaux_D2H    1.912608 ms
+transposee                     0.182560 ms
+gram_A                         1.211584 ms
+decomposition_Dinv_E           0.180224 ms
+produit_T1                     0.290816 ms
+produit_T2                     0.286720 ms
+soustraction                   0.159200 ms
+chaine_noyaux                  1.667680 ms
+bout_en_bout_H2D_noyaux_D2H    1.949440 ms
 ========= ERROR SUMMARY: 0 errors
