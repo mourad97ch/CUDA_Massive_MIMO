@@ -22,7 +22,11 @@
 | 9 | V2 : exploiter la diagonale | fait |
 | 10 | V3 : fusion de noyaux | fait |
 | 11 | V4 : lot de canaux et flux CUDA | fait |
-| 12 et suivantes | Validation système, analyses | à faire |
+| 12 | Validation au niveau système (V1 à V3) | fait |
+| 13 | Comparaison consolidée V1 à V4 (§9) | fait |
+| 14 | Décision d'architecture (§10) | fait |
+| 15 | Limites et améliorations (§11) | fait |
+| 16 et suivantes | Contributions, responsabilité, impacts, éthique, économie, apprentissage (§12 à §18) | à faire |
 
 ---
 
@@ -819,6 +823,169 @@ graphes CUDA.
 
 ---
 
+## Étape 12 — Validation au niveau système
+
+*Faite pour V1, V2 et V3 sur la réalisation de référence.*
+
+### 12.1 Méthode
+
+La validation par matrice (étapes 8 à 11) montre que `A⁻¹₍₂₎` de CUDA est correcte. Ici, on vérifie qu'elle donne le même
+**résultat de détection**. `mp2_systeme.m` (`03_Validation/System_Level/`) :
+1. régénère la réalisation figée (canal, symboles, bruit) avec `SEED` et vérifie que son canal est identique à `H.bin` ;
+2. lit `Ainv2.bin` produit par CUDA ;
+3. calcule `X̂ = A⁻¹₍₂₎ Hᵀ Y` pour trois détecteurs : ZF exact (`A⁻¹` exacte), NSE₂ MATLAB et NSE₂ avec la matrice CUDA ;
+4. compare BER, EVM (RMS et maximale) et constellation.
+
+Conformément à la répartition des rôles, CUDA ne calcule que `A⁻¹₍₂₎` ; `Hᵀ Y`, la multiplication par `A⁻¹₍₂₎` et les
+métriques sont faites par MATLAB. Les données : 3 000 vecteurs de 32 symboles 4-QAM, SNR 15 dB, soit 192 000 bits.
+
+### 12.2 Résultats
+
+| Détecteur | Erreurs de bits | BER | EVM RMS (%) | EVM max (%) |
+|---|---|---|---|---|
+| ZF exact | 0 | 0 | 4,8175 | 16,84 |
+| NSE₂ MATLAB | 0 | 0 | 19,0968 | 73,95 |
+| NSE₂ CUDA V1 | 0 | 0 | 19,0968 | 73,95 |
+| NSE₂ CUDA V2 | 0 | 0 | 19,0968 | 73,95 |
+| NSE₂ CUDA V3 | 0 | 0 | 19,0968 | 73,95 |
+
+Fichiers : `03_Validation/System_Level/v1_systeme.csv`, `v2_systeme.csv`, `v3_systeme.csv` et les constellations
+`vX_constellation.png`. L'EVM RMS de NSE₂ CUDA ne diffère de celle de NSE₂ MATLAB que de l'ordre de 2·10⁻⁶ points de
+pourcentage (19,0967561 contre 19,0967544) : c'est l'écart d'arrondi de la simple précision. V1, V2 et V3 donnent des résultats
+identiques, comme attendu, puisque leurs `Ainv2.bin` sont identiques octet pour octet.
+
+### 12.3 Interprétation
+
+- **CUDA reproduit NSE₂ MATLAB** : mêmes erreurs de bits (zéro) et mêmes EVM au sixième chiffre. L'accélération ne change pas
+  le résultat de la détection.
+- **NSE₂ est moins précise que ZF exact, par construction.** L'EVM passe de 4,8 % à 19,1 %. Cela vient de l'approximation de
+  l'ordre 2 (erreur relative de 19,65 % sur la matrice, étape 6) et non de CUDA. La constellation NSE₂ est rétrécie (points
+  centrés vers ±0,85 au lieu de ±1) et plus dispersée, ce qui est visible à l'identique pour MATLAB et CUDA.
+- **Aucune erreur de bit pour les trois détecteurs**, car la marge de décision en 4-QAM reste suffisante à ce SNR : la décision
+  se fait sur le signe, que le rétrécissement ne modifie pas.
+
+### 12.4 Limites
+
+- **Une seule réalisation** (un canal, 3 000 vecteurs). Avec 192 000 bits et aucune erreur, on ne peut affirmer qu'un BER
+  inférieur à environ 1,6·10⁻⁵ (intervalle à 95 %), pas un BER nul. Une validation plus solide demanderait plusieurs canaux ou un
+  SNR plus bas.
+- **V4 n'est pas validée à ce niveau** : les canaux du lot n'ont ni symboles ni bruit associés ; ils sont validés au niveau de
+  la matrice (48 PASS, section 11.5). Le résultat système de V4 découle de l'égalité des matrices.
+- La comparaison porte sur le **calcul de `A⁻¹₍₂₎` par CUDA** ; `Hᵀ Y` et `X̂` restent en MATLAB. Le script de l'enseignant
+  original (qammod, awgn) n'a pas été exécuté (Communications Toolbox absente) ; `mp2_realisation.m` en est une adaptation.
+
+---
+
+## Étape 13 — Comparaison consolidée V1 à V4 (section 9 du rapport final)
+
+Toutes les valeurs viennent de `02_CUDA/Vx/out/vx_timing.csv` et `04_Performance/V4_Throughput/` ; une seule série de mesures
+(100 répétitions), RTX 2080 Ti.
+
+| | V1 | V2 | V3 | V4 (V3 + flux) |
+|---|---|---|---|---|
+| lancements de noyaux par canal | 6 | 6 | 3 | 3 |
+| chaîne de noyaux, un canal (µs) | 52,2 | 50,3 | 24,0 | — |
+| bout en bout, un canal (µs) | 83,7 | 89,2 | 68,8 | 109,8 (1 flux) ; 65,0 (2) ; 55,4 (4) par canal |
+| débit (canaux/s) | 11 941 * | 11 212 * | 14 540 * | 9 107 (1 flux) ; 15 380 (2) ; 18 050 (4) |
+| erreur relative de `A⁻¹₍₂₎` contre MATLAB | 2,6·10⁻⁷ | 2,6·10⁻⁷ | 2,6·10⁻⁷ | 1,9 à 2,9·10⁻⁷ (16 canaux) |
+| intermédiaires en mémoire globale (octets) | — | 45 184 | 36 864 | 36 864 par canal |
+| BER, EVM (système) | 0 ; 19,0968 % | 0 ; 19,0968 % | 0 ; 19,0968 % | non évaluable (étape 12) |
+| memcheck | 0 erreur | 0 erreur | 0 erreur | 0 erreur |
+
+\* Estimation : 10⁶ divisé par le temps bout en bout d'un canal, comme si les canaux étaient traités l'un après l'autre. Les
+protocoles de V1 à V3 (un canal, copies synchrones, mémoire non épinglée) et de V4 (lot de 16, copies asynchrones, mémoire
+épinglée) diffèrent : la comparaison de débit entre V1 à V3 et V4 est indicative, pas rigoureuse.
+
+### 13.1 Lecture
+
+1. **Exactitude identique.** Les quatre versions donnent la même erreur à l'arrondi près, et V1, V2 et V3 produisent des
+   `Ainv2.bin` identiques octet pour octet. Le choix entre versions n'est donc pas un choix de précision.
+2. **Le gain vient du nombre de lancements, pas du calcul.** V1 → V2 réduit le travail arithmétique d'un facteur 32 sur `T1` et
+   `T2`, mais la chaîne ne gagne que × 1,04. V2 → V3 supprime trois lancements : la chaîne gagne × 2,09 (50,3 → 24,0 µs) alors que
+   le trafic mémoire baisse de moins de 20 % et que le débit DRAM reste à 0,57 %.
+3. **Le bout en bout est dominé par les transferts.** Ils représentent 31 à 45 µs sur 69 à 89 µs et varient d'une exécution à
+   l'autre ; le gain bout en bout de V3 contre V2 (× 1,30) est donc moins fiable que celui de la chaîne.
+4. **V4 : gain réel mais modeste contre V3 traité en séquence.** Contre son propre 1 flux, 4 flux donne × 1,98. Contre V3
+   traité canal par canal (14 540 canaux/s estimés), 4 flux donne environ × 1,24 et 2 flux environ × 1,06 ; 1 flux est plus
+   lent (× 0,63). Le « × 1,98 » ne se lit pas comme un gain contre V3 (voir 11.7 et 11.8).
+5. **Le GPU reste sous-utilisé.** 16 blocs pour 68 multiprocesseurs, occupation de 6 %, GPU occupé 14 à 27 % du temps d'un lot
+   (trace Nsight Systems) : le coût est dominé par les lancements et les attentes, pas par l'arithmétique.
+
+---
+
+## Étape 14 — Décision d'architecture (section 10 du rapport final)
+
+### 14.1 Alternatives et critères
+
+Alternatives : **V1** (noyaux génériques), **V2** (structure diagonale), **V3** (V2 fusionnée) et **V3 + V4** (V3 en lot de
+canaux sur 4 flux ; V4 n'a pas d'algorithme propre, elle s'ajoute à V3).
+
+| Critère | Poids | Mesure ou jugement |
+|---|---|---|
+| vitesse | 30 % | débit et latence mesurés (étape 13) |
+| exactitude | 20 % | erreur contre MATLAB, BER, EVM : identiques pour toutes |
+| simplicité de relecture | 15 % | nombre de noyaux et de concepts, jugement de l'équipe |
+| risque de défaut / vérifiabilité | 15 % | capacité à valider chaque étape séparément, jugement de l'équipe |
+| évolutivité | 20 % | comportement si `K` ou le nombre de canaux augmente, jugement de l'équipe |
+
+### 14.2 Notes (1 à 5) et score pondéré
+
+| Alternative | Vitesse | Exactitude | Simplicité | Risque | Évolutivité | Score |
+|---|---|---|---|---|---|---|
+| V1 | 2 | 5 | 4 | 5 | 2 | 3,35 |
+| V2 | 2 | 5 | 3 | 4 | 4 | 3,45 |
+| V3 | 4 | 5 | 3 | 3 | 4 | 3,90 |
+| V3 + V4 (4 flux) | 5 | 5 | 2 | 2 | 5 | 4,10 |
+
+Justifications des notes : V1 est la plus simple et la plus vérifiable (chaque matrice intermédiaire se compare à MATLAB) mais
+son travail croît en `K³` pour `T1` et `T2`. V2 corrige cela (en `K²`) sans gain mesuré en bout en bout. V3 divise par 2 la
+chaîne mais `T1` et `T2` ne se valident plus séparément. V4 ajoute la concurrence : meilleur débit mesuré, mais mémoire épinglée,
+flux et recouvrement non maîtrisé (étape 11) augmentent le risque.
+
+### 14.3 Sensibilité aux poids
+
+Les notes sont un jugement de l'équipe ; le classement dépend des poids. Avec vitesse 15 %, exactitude 20 %, simplicité 15 %,
+**risque 30 %**, évolutivité 20 %, les scores deviennent : V1 3,80 ; V2 3,75 ; V3 3,75 ; V3 + V4 3,65. **V1 passe alors en tête.**
+Le classement se renverse donc si la vérifiabilité compte plus que la vitesse.
+
+### 14.4 Recommandation
+
+- **Retenir V3 comme noyau de calcul** : meilleure chaîne mesurée (24 µs), exactitude identique, deux fois moins de lancements.
+  Garder V1 comme version de référence pour la vérification (elle compare chaque matrice intermédiaire).
+- **Ajouter V4 (4 flux) seulement si l'application traite des lots de canaux** : débit mesuré × 1,98 contre 1 flux, mais seulement
+  environ × 1,24 contre V3 en séquence selon une comparaison indicative. Si le débit n'est pas critique, V3 seul suffit et
+  reste plus simple.
+- **Pour l'évolution** (plus d'utilisateurs, plus de canaux, ordre NSE plus élevé) : le produit dense `A = HᵀH` (262 144
+  multiplications) domine déjà le calcul arithmétique et croît avec `K²N` ; c'est la prochaine cible. Réduire le nombre
+  d'appels par canal et regrouper plusieurs canaux dans un lancement ou un graphe CUDA traitent le goulot observé en V4.
+- **Condition de renversement** : si la vérifiabilité prime sur la vitesse (poids du risque élevé), ou si l'application exige
+  un EVM proche de ZF (NSE₂ donne 19 % contre 4,8 %), la décision change : V1 comme version livrée, ou un ordre NSE supérieur
+  avec un calcul de `A⁻¹` différent.
+
+---
+
+## Étape 15 — Limites et améliorations (section 11 du rapport final)
+
+| Version | Limites constatées | Amélioration appliquée ou envisagée | Évaluation |
+|---|---|---|---|
+| V1 | produits denses pour `T1` et `T2` (32 768 multiplications chacun, 65 536 pour les deux, `E` et `D⁻¹` en mémoire) ; 6 lancements ; occupation de 6 % ; lectures non coalescées (9,6 octets sur 32) | **V2** : mises à l'échelle élémentaires, `T1` en 872 instructions au lieu de 5 824 | chaîne × 1,04 seulement : le coût de lancement masque le gain arithmétique |
+| V2 | toujours 6 lancements, 5 frontières par la mémoire globale, 8 320 octets d'intermédiaires relus | **V3** : noyau fusionné | chaîne × 2,09, résultat identique |
+| V3 | lectures non coalescées de la diagonale (`A(j,j)`, 84 % des secteurs en excès) ; `T1` et `T2` non validables séparément ; transposition et produit dense restants ; un seul canal à la fois | charger la diagonale en mémoire partagée ; lire `H` sans transposition ; **V4** | piste non testée ; V4 en 11.6 |
+| V4 | GPU occupé 14 à 27 % ; temps d'un lot proche du temps d'émission des 80 appels côté CPU ; recouvrement limité (au plus 2 opérations simultanées, aucun noyau avec un noyau) ; 110 µs par canal à 1 flux | moins d'appels par canal, graphes CUDA, plusieurs canaux par lancement | non testées |
+
+**Limites transversales.**
+- Une seule série de mesures par version, une seule machine, un seul canal pour V1 à V3 et un lot de 16 pour V4.
+- Les protocoles de V1 à V3 et de V4 diffèrent (copies synchrones contre asynchrones, mémoire épinglée), ce qui limite la
+  comparaison entre eux.
+- Les durées de Nsight Compute ne se comparent qu'en tendance aux temps par événements ; V2 n'a été profilée que sur `echelleT1`,
+  et la fusion totale (F2) n'a pas été testée.
+- NSE₂ est moins précise que ZF (EVM 19,1 % contre 4,8 %) : l'accélération ne corrige pas cette approximation.
+- Validation système sur une seule réalisation (192 000 bits, BER sans erreur : borne supérieure d'environ 1,6·10⁻⁵) ; V4 non
+  validée à ce niveau ; script MATLAB original de l'enseignant non exécuté.
+- Seuil de tolérance (10⁻⁵), taille de lot (16) et poids de la matrice de décision sont des choix de l'équipe, à confirmer.
+
+---
+
 ## Ce qui reste à confirmer
 
 | Point | Qui |
@@ -846,4 +1013,4 @@ régénérer de façon identique avant de calculer `X̂`, le BER, l'EVM et la co
 2. V2 : exploiter la structure diagonale.
 3. V3 : fusionner des noyaux.
 4. V4 est faite (étape 11).
-5. Validation au niveau système, analyses d'ingénierie et conclusion.
+5. La validation système (étape 12), la comparaison, la décision et les limites (étapes 13 à 15) sont faites ; restent les sections 12 à 18 (contributions, responsabilité, impacts, éthique, économie, apprentissage).

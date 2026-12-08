@@ -31,6 +31,7 @@ Ainv2 = Dinv - T2         approximation de Neumann d'ordre 2 de inv(A)
 | `mp2_metriques.m` | BER et EVM de reference |
 | `mp2_graphiques.m` | figures : matrice A, convergence, NSE2 contre exacte, constellations, comparaison CUDA |
 | `mp2_deriver_identite.m` | verifie le jeton et la graine a partir du code permanent (variable locale) |
+| `03_Validation/System_Level/mp2_systeme.m` | validation systeme : BER, EVM et constellation avec l'`Ainv2` de CUDA (depuis `03_Validation/System_Level` : `mp2_systeme('v3', '../../02_CUDA/V3/out/Ainv2.bin')`) |
 
 ### Lancer
 
