@@ -1,0 +1,10 @@
+streams,lot,role,operations_gpu,etendue_gpu_us,gpu_occupe_us,gpu_occupe_pct,paires_recouvertes_flux_differents,emission_cpu_us,duree_moyenne_appel_us
+1,0,echauffement,80,2030.9,274.6,13.5,0,1107.1,13.5
+1,1,mesure,80,1986.9,271.5,13.7,0,924.8,11.3
+1,2,mesure,80,1983.7,271.3,13.7,0,882.8,10.7
+2,0,echauffement,80,1198.3,285.2,23.8,13,1191.1,14.5
+2,1,mesure,80,1250.9,280.0,22.4,7,1134.1,13.7
+2,2,mesure,80,1151.1,277.6,24.1,4,836.0,10.2
+4,0,echauffement,80,1066.1,287.0,26.9,15,1015.4,12.4
+4,1,mesure,80,1101.1,287.9,26.1,14,1108.7,13.6
+4,2,mesure,80,1035.0,277.2,26.8,11,1027.6,12.6

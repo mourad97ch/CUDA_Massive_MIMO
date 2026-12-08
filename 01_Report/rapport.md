@@ -21,7 +21,8 @@
 | 8 | V1 : version générique sur GPU | fait (voir plus bas) |
 | 9 | V2 : exploiter la diagonale | fait |
 | 10 | V3 : fusion de noyaux | fait |
-| 11 et suivantes | V4, validation système, analyses | à faire |
+| 11 | V4 : lot de canaux et flux CUDA | fait |
+| 12 et suivantes | Validation système, analyses | à faire |
 
 ---
 
@@ -645,13 +646,187 @@ version, et V2 n'a été profilée que sur `echelleT1`.
 
 *Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 4·10⁻⁸).*
 
+## Étape 11 — V4 : lot de canaux et flux CUDA
+
+*Compilée, validée et mesurée sur la RTX 2080 Ti.*
+
+### 11.1 Définition de `r` et indépendance des travaux
+
+`r` est l'indice d'un **canal** du lot : une réalisation `H_r` de 256 × 32, tirée avec la graine `SEED + r` (étape 5).
+Physiquement, c'est un autre état du canal (autre instant ou autre sous-porteuse). Un **travail** CUDA est le calcul de
+`A⁻¹₍₂₎(r)` à partir de `H_r` : copie de `H_r`, transposée, produit `A = HᵀH`, noyau fusionné de V3, copie du résultat.
+
+Les travaux sont indépendants : `A⁻¹₍₂₎(r)` ne dépend que de `H_r`. Dans le code, chaque canal possède ses propres tampons
+GPU (`H`, `Hᵀ`, `A`, `A⁻¹₍₂₎`) et son propre bloc de la sortie hôte ; aucun noyau ne lit ce qu'un autre canal écrit. Aucune
+synchronisation entre canaux n'est donc nécessaire.
+
+```text
+canal r :  H2D(H_r) -> transposée -> produit (A = Hᵀ H) -> noyau fusionné -> D2H(A⁻¹₍₂₎(r))
+```
+
+### 11.2 Choix du lot : B = 16
+
+| Raison | Détail |
+|---|---|
+| partage équitable | 16 est divisible par 1, 2 et 4 : chaque flux reçoit 16, 8 ou 4 canaux, sans reste |
+| assez de travail par flux | avec 4 flux, chaque flux enchaîne 4 canaux : le recouvrement a de quoi se produire |
+| coût de la référence | `H_lot.bin` = 524 288 octets, `Ainv2_lot_ref.bin` = 131 072 octets ; génération instantanée |
+| déterminisme | canal `r` tiré avec `SEED + r` (`RandStream('mt19937ar')`), identique à chaque exécution |
+
+C'est un choix de l'équipe, pas un résultat : un lot plus grand donnerait des mesures plus stables, un lot plus petit
+sous-alimenterait 4 flux. Le programme déduit `B` de la taille de `H_lot.bin`.
+
+### 11.3 Plannings à 1, 2 et 4 flux
+
+Le canal `r` est placé sur le flux `r mod S`. Les quatre étapes d'un canal sont mises en file sur le même flux, donc dans
+l'ordre. Chaque case ci-dessous est un canal complet (H2D, trois noyaux, D2H).
+
+```text
+S = 1 : flux 0 | c0 | c1 | c2 | c3 | c4 | ... | c15 |
+
+S = 2 : flux 0 | c0 | c2 | c4 | ... | c14 |
+        flux 1 | c1 | c3 | c5 | ... | c15 |
+
+S = 4 : flux 0 | c0 | c4 | c8  | c12 |
+        flux 1 | c1 | c5 | c9  | c13 |
+        flux 2 | c2 | c6 | c10 | c14 |
+        flux 3 | c3 | c7 | c11 | c15 |
+```
+
+Ce schéma décrit l'**ordre de mise en file**, pas une exécution simultanée garantie : le pilote décide de ce qui se
+recouvre réellement (section 11.8).
+
+### 11.4 Ordre, événements et synchronisation
+
+| Besoin | Mécanisme |
+|---|---|
+| H2D avant les noyaux, noyaux dans l'ordre, D2H après | même flux : ordre de mise en file garanti |
+| copies asynchrones vraiment asynchrones | mémoire hôte **épinglée** (`cudaMallocHost`) pour `H_lot` et la sortie |
+| deux canaux sans conflit d'écriture | tampons GPU et zone de sortie distincts par canal |
+| mesurer le lot complet | `cudaEventRecord(debut, 0)` avant et `cudaEventRecord(fin, 0)` après le lot : le flux 0 est synchronisé avec les flux bloquants, donc `debut` précède tout le travail et `fin` suit tout le travail |
+| lire la sortie sur l'hôte | `cudaEventSynchronize(fin)` avant de lire |
+
+Extrait de `main_v4.cpp` :
+
+```cpp
+void traiterCanal(const float* hoteH, float* hoteSortie, const CanalGPU& c, cudaStream_t flux)
+{
+    cudaMemcpyAsync(c.H, hoteH, ..., cudaMemcpyHostToDevice, flux);
+    lancerTransposee(c.H, c.Ht, NBS, KU, flux);
+    lancerProduit(c.Ht, c.H, c.A, KU, NBS, KU, flux);
+    lancerAinv2Fusionne(c.A, c.Ainv2, KU, flux);
+    cudaMemcpyAsync(hoteSortie, c.Ainv2, ..., cudaMemcpyDeviceToHost, flux);
+}
+// lot : pour r = 0..B-1, traiterCanal(..., flux[r % S])
+```
+
+Les noyaux sont ceux de V3, sans modification : seul le paramètre de flux est ajouté. L'algorithme est donc inchangé.
+
+### 11.5 Validation
+
+| Contrôle | Résultat |
+|---|---|
+| 16 canaux × 3 configurations contre MATLAB (`mp2_comparer('v4', ...)`) | **48 PASS**, 0 FAIL |
+| erreur absolue maximale | 2,83·10⁻⁹ |
+| erreur relative de Frobenius maximale | 2,94·10⁻⁷ (seuil 10⁻⁵) |
+| sorties à 1, 2 et 4 flux | **identiques octet pour octet** (`cmp`, et contrôle dans le programme) |
+| memcheck (`compute-sanitizer`, 2 répétitions) | `ERROR SUMMARY: 0 errors` (`03_Validation/Sanitizer/v4_memcheck.txt`) |
+
+Fichier : `03_Validation/MATLAB_Comparison/v4_batch_validation.csv`. Les limites du memcheck sont celles de la section 8.4 :
+aucun accès illégal dans cette exécution, mais ni fuites ni courses de données ne sont couvertes. L'indépendance des canaux
+repose sur la conception (tampons séparés), pas sur un outil.
+
+**Seuil de tolérance 10⁻⁵ (justification).** Une erreur relative de `float` simple vaut quelques 10⁻⁷ ; les erreurs
+observées sont de 1,9 à 2,9·10⁻⁷ (V4) et 2,6·10⁻⁷ (V1 à V3). Le seuil laisse une marge d'environ 30 fois sur ces valeurs, et
+reste très inférieur à l'erreur d'approximation de NSE₂ elle-même (19,65 %) : un vrai défaut d'algorithme serait détecté,
+un simple arrondi ne produit pas de faux échec. Le même seuil sert pour V1 à V4. C'est un choix de l'équipe, à confirmer.
+
+### 11.6 Mesures
+
+Lot de 16 canaux, 100 répétitions, un lot d'échauffement, événements CUDA autour du lot complet (copies comprises).
+Une seule série de mesures. Fichiers : `04_Performance/V4_Throughput/v4_1stream.csv`, `v4_2stream.csv`, `v4_4stream.csv`,
+`v4_throughput_summary.csv`.
+
+| Flux | Lot, moyenne (ms) | Lot, minimum (ms) | Par canal, moyenne (µs) | Débit (canaux/s) | Gain contre 1 flux (moyenne) | Gain (minimum) |
+|---|---|---|---|---|---|---|
+| 1 | 1,757 | 1,690 | 109,8 | 9 107 | 1,00 | 1,00 |
+| 2 | 1,040 | 0,967 | 65,0 | 15 380 | 1,69 | 1,75 |
+| 4 | 0,886 | 0,773 | 55,4 | 18 050 | 1,98 | 2,19 |
+
+Débit = `B` / temps moyen du lot. L'écart entre moyenne et minimum est de 4 % (1 flux), 8 % (2 flux) et 15 % (4 flux) :
+la variabilité augmente avec le nombre de flux.
+
+### 11.7 Interprétation
+
+- **Le débit augmente avec le nombre de flux** : × 1,69 avec 2 flux, × 1,98 avec 4 (efficacité de 84 % puis 50 % par rapport
+  à un gain idéal de × 2 et × 4).
+- **Rendement décroissant.** Doubler de 2 à 4 flux ne donne que × 1,17 (moyennes) ou × 1,25 (minima).
+- **Cohérence avec V3.** À 2 flux, le temps par canal (65 µs) est proche du temps bout en bout de V3 pour un seul canal
+  (68,8 µs).
+- **Les 110 µs par canal à 1 flux** (contre 68,8 µs pour V3) sont expliqués en partie par la trace Nsight Systems
+  (section 11.8) : un canal n'occupe le GPU que 17 µs, le reste est de l'attente entre opérations successives. Le gain
+  « contre 1 flux » part donc d'une base ralentie par ces attentes ; il ne se lit pas comme un gain contre V3.
+
+### 11.8 Trace Nsight Systems : ce qu'elle montre et ce qu'elle ne montre pas
+
+Trace de `mp2_v4.exe` avec 2 répétitions (`04_Performance/Nsight_Systems/v4_streams.nsys-rep`, export texte
+`v4_streams.txt`, chronologie `v4_nsys_overview.png`). Analyse de l'export par `analyse_nsys.py`, résultats dans
+`v4_nsys_analysis.csv` : un lot = 80 opérations GPU (16 canaux × copie H, 3 noyaux, copie du résultat). Les temps sous
+profileur sont plus longs que sans profileur (lot de 1 flux : 1,98 ms dans la trace, 1,76 ms sans) : on ne compare que les
+tendances.
+
+| Flux (dernier lot mesuré) | Étendue du lot sur le GPU (µs) | GPU occupé (somme des durées, µs) | GPU occupé (%) | Paires d'opérations de flux différents qui se chevauchent | Émission des 80 appels côté CPU (µs) |
+|---|---|---|---|---|---|
+| 1 | 1 984 | 271 | 14 | 0 | 883 |
+| 2 | 1 151 | 278 | 24 | 4 | 836 |
+| 4 | 1 035 | 277 | 27 | 11 | 1 028 |
+
+Ce que la trace établit :
+- **Il y a du recouvrement, mais peu.** À 2 et 4 flux, certaines opérations de flux différents se chevauchent (copie H avec
+  noyau, copie du résultat avec copie H) ; avec 1 flux, jamais. La concurrence maximale est de 2 opérations. Aucun recouvrement
+  noyau / noyau n'apparaît.
+- **Le GPU travaille très peu.** Le travail utile d'un lot est d'environ 275 µs (17 µs par canal : noyau 3,4 µs, copie H
+  5,3 µs, copie du résultat 1,5 à 2 µs), mais l'étendue du lot est de 1 à 2 ms : le GPU est occupé 14 % du temps à 1 flux et
+  27 % à 4 flux. Le reste est de l'attente.
+- **Explication des 110 µs par canal à 1 flux.** Les opérations d'un même flux s'exécutent l'une après l'autre avec une
+  attente de l'ordre de 20 à 25 µs entre elles (124 µs par canal pour 17 µs de travail). Plusieurs flux interposent les canaux
+  et masquent ces attentes : c'est la source principale du gain, davantage que le chevauchement de calculs.
+- **Plafond à 4 flux.** Émettre les 80 appels CUDA prend à lui seul environ 0,84 à 1,03 ms côté CPU (10 à 13 µs par appel,
+  profileur actif), soit presque toute la durée du lot à 4 flux (1,04 ms). Au-delà, plus de flux n'aiderait pas : le temps est
+  borné par l'émission des appels, non par le GPU.
+
+Ce que la trace ne permet pas de conclure :
+- Les durées d'appel sont gonflées par le profileur ; la part exacte de l'émission côté CPU sans profileur n'est pas mesurée.
+- La cause des attentes entre opérations (pilote, ordonnancement Windows) n'est pas isolée : c'est une interprétation.
+- Un seul lot analysé par configuration (deux mesures), une seule machine.
+- On ne sait pas si les 4 recouvrements observés à 2 flux sont représentatifs (3 à 7 selon le lot).
+
+### 11.9 Recommandation
+
+**Configuration recommandée : 4 flux**, pour un lot de 16 canaux sur cette machine. C'est la configuration au débit le plus
+élevé mesuré (18 050 canaux/s, × 1,98 contre 1 flux).
+
+Cette recommandation pourrait changer si :
+- une série de mesures répétées montrait que l'écart entre 2 et 4 flux (× 1,17) est dans le bruit : **2 flux** suffirait alors,
+  avec une gestion plus simple ;
+- l'émission des appels n'était plus le facteur limitant (moins d'appels par canal, regroupement de plusieurs canaux en un seul
+  lancement ou graphes CUDA) : le GPU, occupé à 27 % seulement, pourrait alors absorber plus de flux ;
+- le lot devenait beaucoup plus grand ou plus petit, ou le GPU ou la taille des matrices changeait (plus de travail par noyau
+  modifie le recouvrement possible).
+
+**Pistes non testées :** réduire le nombre d'appels par canal, traiter plusieurs canaux par lancement de noyau, utiliser des
+graphes CUDA.
+
+---
+
 ## Ce qui reste à confirmer
 
 | Point | Qui |
 |---|---|
 | exécution du script MATLAB original (Communications Toolbox) et comparaison des dimensions, BER, EVM | équipe |
-| taille `B` du lot V4 et justification | responsable V4 |
-| tolérance de comparaison CUDA / MATLAB et sa justification | équipe |
+| taille `B` du lot V4 (16, justifiée en 11.2) | responsable V4 |
+| tolérance de comparaison CUDA / MATLAB (10⁻⁵, justifiée en 11.5) | équipe |
+| répétition des mesures V4 sur plusieurs exécutions | équipe |
 
 ## Provenance et assistance
 
@@ -670,5 +845,5 @@ régénérer de façon identique avant de calculer `X̂`, le BER, l'EVM et la co
 1. V1 est faite (étape 8).
 2. V2 : exploiter la structure diagonale.
 3. V3 : fusionner des noyaux.
-4. V4 : traiter le lot avec 1, 2 et 4 flux.
+4. V4 est faite (étape 11).
 5. Validation au niveau système, analyses d'ingénierie et conclusion.
