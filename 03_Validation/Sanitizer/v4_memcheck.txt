@@ -1,0 +1,11 @@
+========= COMPUTE-SANITIZER
+MP2_TOKEN=MP2-EFD1F5FF,SEED=98046872
+GPU=NVIDIA GeForce RTX 2080 Ti,CC=7.5,SM=68
+Lot : B=16 canaux, repetitions=2
+Flux=1 : sortie identique a celle de 1 flux
+Flux=2 : sortie identique a celle de 1 flux
+Flux=4 : sortie identique a celle de 1 flux
+streams=1  lot=21.7135 ms (min 21.6938)  debit=737 canaux/s
+streams=2  lot=13.1369 ms (min 12.9290)  debit=1218 canaux/s
+streams=4  lot=12.8621 ms (min 12.3467)  debit=1244 canaux/s
+========= ERROR SUMMARY: 0 errors
