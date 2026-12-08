@@ -1,0 +1,24 @@
+# Visual Studio et compilation
+.vs/
+x64/
+Debug/
+Release/
+*.exe
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.user
+*.suo
+
+# Ressources de l'enseignant (ne pas versionner)
+ressources_prof/
+
+# Temporaires
+~$*
+*.asv
+
+# Sorties de mise au point avec graine provisoire (a ne pas remettre)
+**/reference_PROVISOIRE/
+**/PROVISOIRE/
