@@ -1,0 +1,14 @@
+========= COMPUTE-SANITIZER
+MP2_TOKEN=MP2-EFD1F5FF,SEED=98046872
+GPU=NVIDIA GeForce RTX 2080 Ti,CC=7.5,SM=68
+Controle CPU Ainv2 : Emax=1.979367e-09 Erel_F=2.584943e-07
+H2D_H                          0.024992 ms
+transposee                     0.172000 ms
+gram_A                         1.214464 ms
+inverse_diagonale              0.178176 ms
+echelle_T1                     0.153952 ms
+echelle_T2                     0.153728 ms
+soustraction                   0.150528 ms
+chaine_noyaux                  1.435456 ms
+bout_en_bout_H2D_noyaux_D2H    1.673632 ms
+========= ERROR SUMMARY: 0 errors
