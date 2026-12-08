@@ -1,0 +1,5 @@
+quantity,max_abs_error,relative_frobenius_error,status
+Dinv,1.97936718e-09,2.21119423e-07,PASS
+T1,1.98627751e-07,3.78047181e-07,PASS
+T2,9.03255437e-10,4.47393388e-07,PASS
+Ainv2,1.97936718e-09,2.58494286e-07,PASS
