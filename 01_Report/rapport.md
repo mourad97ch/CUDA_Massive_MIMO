@@ -509,7 +509,7 @@ version.
 
 ## Étape 10 — V3 : fusion de noyaux
 
-*Conception faite ; compilation, validation, mesures et analyse à faire.*
+*Compilée, validée et mesurée ; memcheck, profil Nsight et analyse finale à faire.*
 
 ### 10.1 Intermédiaires de V2, trafic en mémoire globale et frontières de noyaux
 
@@ -561,8 +561,41 @@ expliquer (section 10.8).
 | octets d'intermédiaires | 45 184 | 36 864 |
 | résultat | `A⁻¹₍₂₎` (4 096 o) | `A⁻¹₍₂₎` (4 096 o) |
 
-*Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 4·10⁻⁸) ; le code
-CUDA n'a pas encore été compilé.*
+### 10.5 Validation
+
+| Contrôle | Résultat |
+|---|---|
+| `A⁻¹₍₂₎` contre MATLAB (`mp2_comparer('v3', ...)`) | erreur absolue max 1,98·10⁻⁹, erreur relative de Frobenius 2,58·10⁻⁷ : **PASS** (seuil 10⁻⁵) |
+| V3 contre V2 | `Ainv2.bin` **identique octet pour octet** |
+| memcheck | à faire |
+
+Fichier : `03_Validation/MATLAB_Comparison/v3_validation.csv`. L'identité avec V2 était attendue, puisque les opérations
+et leur ordre sont les mêmes (`T1 = d_i A_ij`, `T2 = T1 d_j`, `0 − T2`). Seule `A⁻¹₍₂₎` est comparée : `T1` et `T2` n'existent
+plus en mémoire.
+
+### 10.6 Comparaison des temps V1 / V2 / V3
+
+Moyenne sur 100 répétitions, même protocole pour les trois versions (`mp2_comparaison_versions.m`, figure
+`figures/08_comparaison_versions.png`).
+
+| | V1 | V2 | V3 |
+|---|---|---|---|
+| lancements de noyaux | 6 | 6 | 3 |
+| chaîne de noyaux (µs) | 52,2 | 50,3 | 24,0 |
+| bout en bout (µs) | 83,7 | 89,2 | 68,8 |
+| chaîne : gain contre V2 | | | × 2,09 |
+| bout en bout : gain contre V2 | | | × 1,30 |
+
+Le gain sur la chaîne confirme l'hypothèse de la section 10.3 : environ 25 µs attendus, 24 µs mesurés. Le noyau fusionné
+(8,0 µs) coûte autant qu'un seul des petits noyaux de V2 (7,8 à 8,4 µs), ce qui est cohérent avec un temps dominé par le
+coût de lancement.
+
+La part « transferts » (bout en bout moins chaîne) vaut 31 µs en V1, 39 en V2 et 45 en V3. Elle devrait être identique ;
+elle varie donc d'une exécution à l'autre, et la comparaison du bout en bout est moins fiable que celle de la chaîne.
+Avec une seule série de mesures, seul l'ordre de grandeur du gain de V3 (environ un facteur 2 sur les noyaux) est
+établi. Le profil Nsight Compute et l'interprétation (V3.7 et V3.8) restent à faire.
+
+*Formules vérifiées par émulation en Python contre la référence MATLAB (erreur relative de l'ordre de 4·10⁻⁸).*
 
 ## Ce qui reste à confirmer
 
