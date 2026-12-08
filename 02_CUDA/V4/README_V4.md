@@ -55,6 +55,7 @@ Depuis `02_CUDA\V4`, dans « x64 Native Tools Command Prompt for VS 2019 » :
 
 ```text
 nvcc -O2 -arch=sm_75 -lineinfo -std=c++14 src\main_v4.cpp src\v4_kernels.cu -o mp2_v4.exe
+mkdir out\streams_1 out\streams_2 out\streams_4
 mp2_v4.exe ..\..\03_Validation\MATLAB_Comparison\reference out ..\..\05_Reproducibility\MP2_identity.txt ..\..\04_Performance\V4_Throughput 100
 ```
 
