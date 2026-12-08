@@ -4,28 +4,28 @@ Responsable : Haroun Azzabi (M2, a confirmer)
 
 ## Taches (texte officiel de la matrice de tracabilite)
 
-- [ ] **V1.1** - State and verify all V1 matrix dimensions
+- [x] **V1.1** - State and verify all V1 matrix dimensions
   - Rapport : §4.1
   - Preuve : Report equations/dimension table
-- [ ] **V1.2** - Design and draw the generic device-resident multi-kernel dataflow
+- [x] **V1.2** - Design and draw the generic device-resident multi-kernel dataflow
   - Rapport : §4.2
   - Preuve : Report dataflow figure; 02_CUDA/V1/README_V1.md
-- [ ] **V1.3** - Implement generic products and preserve device residency
+- [x] **V1.3** - Implement generic products and preserve device residency
   - Rapport : §4.2
   - Preuve : 02_CUDA/V1/src/*
-- [ ] **V1.4** - Validate D^-1, T1, T2 and A^-1_(2) against MATLAB
+- [x] **V1.4** - Validate D^-1, T1, T2 and A^-1_(2) against MATLAB
   - Rapport : §4.3
   - Preuve : 03_Validation/MATLAB_Comparison/v1_validation.csv
-- [ ] **V1.5** - Run memcheck and interpret what a clean result establishes
+- [x] **V1.5** - Run memcheck and interpret what a clean result establishes
   - Rapport : §4.4
   - Preuve : 03_Validation/Sanitizer/v1_memcheck.txt
-- [ ] **V1.6** - Measure stage and end-to-end V1 timing
+- [x] **V1.6** - Measure stage and end-to-end V1 timing
   - Rapport : §4.5
   - Preuve : 04_Performance/CUDA_Events/v1_timing.csv
-- [ ] **V1.7** - Profile one representative generic kernel
+- [x] **V1.7** - Profile one representative generic kernel
   - Rapport : §4.5
   - Preuve : 04_Performance/Nsight_Compute/v1_ncu_summary.csv; native report if available
-- [ ] **V1.8** - Diagnose dominant cost and structural weakness motivating V2
+- [x] **V1.8** - Diagnose dominant cost and structural weakness motivating V2
   - Rapport : §4.6
   - Preuve : Report analysis
 
@@ -78,7 +78,8 @@ Memcheck (V1.5) et profil Nsight Compute (V1.7) : etapes suivantes, apres une pr
 
 ## Resultats et limites
 
-Etat : code ecrit, **jamais compile ni execute**. Aucune case ci-dessus ne doit etre cochee avant les essais.
+Etat : V1 compilee et executee sur la RTX 2080 Ti ; validation MATLAB (4 PASS), memcheck (0 erreur), temps et profil Nsight
+Compute faits. Resultats et analyse : `01_Report/rapport.md`, etape 8. Les captures de preuve sont dans `Preuves_Compilation/`.
 
 Code redige avec l'assistance de Claude (voir `docs/journal_assistance_IA.md`) : le responsable doit le relire, le
 comprendre et le verifier.

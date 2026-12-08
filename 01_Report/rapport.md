@@ -18,7 +18,8 @@
 | 5 | Lot de canaux pour la V4 | fait (taille provisoire) |
 | 6 | Résultats de référence du récepteur | fait |
 | 7 | Vérification de la reproductibilité | fait |
-| 8 et suivantes | V1, V2, V3, V4, validation système, analyses | à faire |
+| 8 | V1 : version générique sur GPU | fait (voir plus bas) |
+| 9 et suivantes | V2, V3, V4, validation système, analyses | à faire |
 
 ---
 
@@ -238,6 +239,141 @@ celui du ZF exact. Un seul tirage ne permet pas de conclure sur le BER en géné
 
 ---
 
+## Étape 8 — V1 : version générique sur GPU
+
+V1 calcule `A⁻¹₍₂₎` sur le GPU avec des noyaux génériques, un par étape, sans exploiter la structure diagonale ni
+fusionner de noyaux. Elle sert de point de départ à V2, V3 et V4. Environnement : CUDA 11.2, MSVC 19.29 (VS 2019),
+RTX 2080 Ti (capacité 7.5, 68 multiprocesseurs).
+
+### 8.1 Dimensions
+
+| Matrice | Dimension | Octets (`float`) |
+|---|---|---|
+| `H` | 256 × 32 | 32 768 |
+| `Hᵀ` | 32 × 256 | 32 768 |
+| `A`, `D⁻¹`, `E`, `T1`, `T2`, `A⁻¹₍₂₎` | 32 × 32 | 4 096 chacune |
+
+Toutes les matrices sont en `float`, rangées ligne par ligne.
+
+### 8.2 Flot de données
+
+```text
+CPU : H (256x32) --H2D (une fois)--> GPU
+
+GPU : H --transposée--> Hᵀ
+      Hᵀ, H --produit générique--> A = Hᵀ·H
+      A --décomposition--> D⁻¹, E
+      D⁻¹, E --produit générique--> T1 = D⁻¹·E
+      T1, D⁻¹ --produit générique--> T2 = T1·D⁻¹
+      D⁻¹, T2 --soustraction--> A⁻¹₍₂₎ = D⁻¹ − T2
+
+GPU --D2H (validation)--> CPU : D⁻¹, T1, T2, A⁻¹₍₂₎
+```
+
+`H` est transférée une seule fois. `Hᵀ`, `A`, `D⁻¹`, `E`, `T1` et `T2` restent sur le GPU entre les noyaux. Seules
+les quatre matrices à valider reviennent au CPU.
+
+| Noyau | Sortie | Fils utiles | Travail par fil | Grille (blocs 8 × 8) |
+|---|---|---|---|---|
+| transposée | `Hᵀ` 32 × 256 | 8 192 | 1 copie | 32 × 4 |
+| produit (`A`) | 32 × 32 | 1 024 | 256 multiplications-additions | 4 × 4 |
+| décomposition | `D⁻¹`, `E` | 1 024 | 2 écritures | 4 × 4 |
+| produit (`T1`) | 32 × 32 | 1 024 | 32 multiplications-additions | 4 × 4 |
+| produit (`T2`) | 32 × 32 | 1 024 | 32 multiplications-additions | 4 × 4 |
+| soustraction | `A⁻¹₍₂₎` | 1 024 | 1 soustraction | 4 × 4 |
+
+Le même noyau `produit` sert trois fois ; un fil calcule un élément de la matrice de sortie.
+
+### 8.3 Validation contre MATLAB
+
+`mp2_comparer('v1', ...)` compare les sorties du GPU (`float`) aux références MATLAB (`double`), avec un seuil de
+10⁻⁵ sur l'erreur relative de Frobenius (valeur par défaut du script, **à justifier**).
+
+| Matrice | Erreur absolue max | Erreur relative (Frobenius) | Verdict |
+|---|---|---|---|
+| `D⁻¹` | 1,98·10⁻⁹ | 2,21·10⁻⁷ | PASS |
+| `T1` | 1,99·10⁻⁷ | 3,78·10⁻⁷ | PASS |
+| `T2` | 9,03·10⁻¹⁰ | 4,47·10⁻⁷ | PASS |
+| `A⁻¹₍₂₎` | 1,98·10⁻⁹ | 2,58·10⁻⁷ | PASS |
+
+Les erreurs sont de l'ordre de 10⁻⁷, la précision de la simple précision, soit environ 40 fois sous le seuil. Fichier :
+`03_Validation/MATLAB_Comparison/v1_validation.csv`. En détection, la matrice du GPU donne le même résultat que celle de
+MATLAB : 0 erreur de bits et un EVM efficace de 19,0968 % dans les deux cas (`mp2_graphiques`).
+
+### 8.4 Vérification mémoire (compute-sanitizer)
+
+`compute-sanitizer --tool memcheck` (version 2020.3.1), avec les données de référence et une répétition, a indiqué
+`ERROR SUMMARY: 0 errors` (`03_Validation/Sanitizer/v1_memcheck.txt`).
+
+Ce résultat établit qu'**aucun accès mémoire illégal** (hors limites, mal aligné) n'a eu lieu pendant cette
+exécution avec ce canal `H`. Il n'établit pas :
+- que le code soit correct pour d'autres tailles ou d'autres données ;
+- l'absence de fuites mémoire (non testée avec `--leak-check full`) ;
+- l'absence de conditions de concurrence (outil `racecheck` non utilisé) ;
+- que les résultats numériques soient justes (c'est le rôle de la validation de la section 8.3).
+
+Les temps relevés sous memcheck (1,67 ms pour la chaîne) ne sont pas représentatifs et sont rangés à part.
+
+### 8.5 Temps (événements CUDA)
+
+Moyenne sur 100 répétitions, après une chaîne d'échauffement (`04_Performance/CUDA_Events/v1_timing.csv` : fichier
+actuellement dans `02_CUDA/V1/out/v1_timing.csv`).
+
+| Étape | Temps moyen (ms) |
+|---|---|
+| transfert de `H` (H2D) | 0,0194 |
+| transposée | 0,0090 |
+| produit `A` (`gram_A`) | 0,0107 |
+| décomposition | 0,0092 |
+| produit `T1` | 0,0091 |
+| produit `T2` | 0,0091 |
+| soustraction | 0,0082 |
+| **chaîne des 6 noyaux** | **0,0522** |
+| **bout en bout (H2D, noyaux, D2H)** | **0,0837** |
+
+Une seule série de mesures a été faite ; le protocole (échauffement, nombre de répétitions) reste à confirmer avant de
+citer ces valeurs comme définitives. La somme des six étapes mesurées séparément (0,0554 ms) dépasse la chaîne
+(0,0522 ms) car, en chaîne, les latences de lancement se recouvrent en partie.
+
+### 8.6 Profil Nsight Compute
+
+Noyau profilé : `produit` pour `A = Hᵀ·H`, le plus lourd (256 multiplications-additions par fil). Fichiers :
+`04_Performance/Nsight_Compute/v1_gram.ncu-rep`, `v1_gram_raw.csv`, `v1_ncu_summary.csv`.
+
+| Mesure | Valeur |
+|---|---|
+| grille / bloc | 4 × 4 = 16 blocs / 8 × 8 = 64 fils |
+| durée | 9,66 µs |
+| registres par fil | 49 |
+| occupation théorique / atteinte | 100 % / 6,17 % |
+| débit de calcul (SM) | 3,82 % |
+| débit DRAM | 1,26 % (8,01 Go/s) |
+| coalescence des lectures globales | 9,6 octets utilisés sur 32 par secteur |
+| vagues par multiprocesseur | 0,01 |
+
+Nsight signale lui-même une grille trop petite : 16 blocs pour 68 multiprocesseurs.
+
+### 8.7 Diagnostic : coût dominant et faiblesse structurelle
+
+**Aucun noyau ne domine.** Les six étapes coûtent entre 8 et 11 µs. `gram_A` fait huit fois plus de calcul par fil que
+`T1` et `T2` (256 contre 32 multiplications-additions) mais ne dure que 18 % de plus : le temps n'est pas proportionnel
+au travail. Les transferts pèsent aussi : le bout en bout dépasse la chaîne de 0,031 ms, soit environ 38 % de son
+temps.
+
+**Le GPU est sous-utilisé.** D'après Nsight, le noyau n'occupe que 6 % des warps, 3,8 % du calcul et 1,3 % de la
+mémoire. Cela suggère que les 10 µs relèvent surtout de la latence et du lancement, pas du calcul (interprétation à
+confirmer, par exemple en mesurant un noyau vide).
+
+**Trois faiblesses structurelles, une par version suivante :**
+1. **Produits denses par une matrice diagonale.** `T1 = D⁻¹E` et `T2 = T1·D⁻¹` effectuent 32 multiplications par
+   élément alors que `D⁻¹` n'a qu'un terme non nul par ligne : 31 sur 32 sont inutiles. → **V2** exploite la diagonale.
+2. **Six lancements de noyaux**, chacun avec un coût fixe de l'ordre de 9 µs, et des matrices intermédiaires écrites
+   puis relues en mémoire globale. → **V3** fusionne des étapes.
+3. **Un seul canal à la fois** : 1 024 fils ne remplissent pas 68 multiprocesseurs. → **V4** traite un lot de canaux
+   en parallèle, avec 1, 2 et 4 flux.
+
+**Limites.** Un seul canal `H`, une seule machine, une seule série de mesures ; le profil porte sur un seul noyau.
+
 ## Ce qui reste à confirmer
 
 | Point | Qui |
@@ -260,7 +396,7 @@ Frobenius, verdict PASS/FAIL ; seuil par défaut 10⁻⁵, **à justifier**). Po
 bruit sont générés en mémoire par `mp2_reference.m` mais **non sauvegardés** : il faudra les conserver ou les
 régénérer de façon identique avant de calculer `X̂`, le BER, l'EVM et la constellation.
 
-1. Comparer les sorties CUDA à cette référence (V1).
+1. V1 est faite (étape 8).
 2. V2 : exploiter la structure diagonale.
 3. V3 : fusionner des noyaux.
 4. V4 : traiter le lot avec 1, 2 et 4 flux.
