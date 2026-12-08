@@ -1,2 +1,2 @@
 MP2_TOKEN,SEED,version,streams,B,repetitions,batch_ms_mean,batch_ms_min,throughput_channels_per_s
-MP2-EFD1F5FF,98046872,V4,2,16,2,1.263488,1.219680,12663.4
+MP2-EFD1F5FF,98046872,V4,2,16,2,1.209440,1.164992,13229.3
